@@ -1,0 +1,62 @@
+name: Slack → Wiki archive
+
+# Archives bioinformatics Q&A threads from Slack to the GitHub Wiki.
+# Runs every day at 11:00 UTC, and can be triggered manually.
+on:
+  schedule:
+    - cron: "0 11 * * *"   # Every day, 11:00 UTC
+  workflow_dispatch:
+
+# Prevent overlapping runs from racing on the wiki checkout.
+concurrency:
+  group: slack-to-wiki
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
+      - name: Check out the wiki repository
+        uses: actions/checkout@v4
+        with:
+          # Wikis live in a sibling <repo>.wiki.git repository.
+          repository: dbauerlab/knowledge-base.wiki
+          token: ${{ secrets.WIKI_PAT }}
+          path: wiki
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Archive threads and summarise with Claude
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SLACK_CHANNEL_ID: C0BJYM67RC2
+          WIKI_DIR: wiki
+        run: python scripts/archive_threads.py
+
+      - name: Regenerate the sidebar
+        env:
+          WIKI_DIR: wiki
+        run: python scripts/update_sidebar.py
+
+      - name: Commit and push wiki changes
+        working-directory: wiki
+        run: |
+          git config user.name  "slack-to-wiki-bot"
+          git config user.email "actions@github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "Archive Slack Q&A threads ($(date -u +%Y-%m-%d))"
+            git push
+          else
+            echo "No changes to commit."
+          fi
