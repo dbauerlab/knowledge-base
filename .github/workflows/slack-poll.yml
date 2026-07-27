@@ -1,0 +1,73 @@
+name: Poll Slack for pinned wiki entries
+
+# Hourly poll of the Slack channel for 📌-pinned Claude replies, archived to
+# the GitHub Wiki. No always-on host required — GitHub runs this on a schedule.
+on:
+  schedule:
+    - cron: "0 * * * *"   # top of every hour (UTC)
+  workflow_dispatch:
+
+concurrency:
+  group: slack-poll
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository (scripts)
+        uses: actions/checkout@v4
+
+      - name: Check out the wiki repository
+        uses: actions/checkout@v4
+        with:
+          repository: dbauerlab/knowledge-base.wiki
+          token: ${{ secrets.WIKI_PAT }}
+          path: wiki
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Scan Slack and write new wiki pages
+        id: scan
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: C0BJYM67RC2
+          WIKI_DIR: wiki
+          LOOKBACK_DAYS: "7"
+          NEW_PAGES_FILE: ${{ runner.temp }}/new_pages.json
+        run: python scripts/poll_slack.py scan
+
+      - name: Regenerate the sidebar
+        if: steps.scan.outputs.written != '0'
+        env:
+          WIKI_DIR: wiki
+        run: python scripts/update_sidebar.py
+
+      - name: Commit and push wiki changes
+        if: steps.scan.outputs.written != '0'
+        working-directory: wiki
+        run: |
+          git config user.name  "slack-poll-bot"
+          git config user.email "actions@github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "Archive ${{ steps.scan.outputs.written }} pinned Slack answer(s) ($(date -u +%Y-%m-%d))"
+            git push
+          else
+            echo "No wiki changes to commit."
+          fi
+
+      - name: Post Slack confirmations
+        # Runs only after a successful push, so we never confirm a page that
+        # didn't actually land in the wiki.
+        if: steps.scan.outputs.written != '0'
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          NEW_PAGES_FILE: ${{ runner.temp }}/new_pages.json
+        run: python scripts/poll_slack.py confirm

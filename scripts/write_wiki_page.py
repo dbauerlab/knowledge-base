@@ -1,23 +1,12 @@
 #!/usr/bin/env python3
-"""Write a wiki page from markdown supplied via the MARKDOWN env var.
+"""Helpers for turning a markdown blob into a GitHub-wiki page file.
 
-Used by the `wiki-push.yml` workflow. Derives a page title from the markdown's
-first H1 (falling back to the first non-empty line), slugifies it into a
-GitHub-wiki-safe filename, and writes `<WIKI_DIR>/<slug>.md`.
+Importable by `poll_slack.py`; also runnable standalone for manual testing
+(reads MARKDOWN + WIKI_DIR from the environment).
 
-It never overwrites an existing page — that would clobber manual edits — and
-instead reports `skipped=true` so the workflow can post a friendly notice.
-
-Step outputs are appended to `$GITHUB_OUTPUT`:
-    skipped   "true" | "false"
-    filename  the .md filename
-    title     the derived page title
-    slug      the filename stem (also the wiki page name)
-
-Environment variables
-----------------------
-MARKDOWN   The markdown body to write (required).
-WIKI_DIR   Path to the local wiki checkout (default: "wiki").
+A page is written as `<WIKI_DIR>/<slug>.md`, where the slug comes from the
+markdown's first H1 (or first non-empty line). Existing pages are never
+overwritten — that would clobber manual edits — so writes are idempotent.
 """
 
 from __future__ import annotations
@@ -46,20 +35,28 @@ def derive_title(markdown: str) -> str:
     return "Untitled"
 
 
-def emit_outputs(**outputs: str) -> None:
-    """Append key=value lines to the GitHub Actions step output file."""
-    out_path = os.environ.get("GITHUB_OUTPUT")
-    if not out_path:
-        return
-    with open(out_path, "a", encoding="utf-8") as fh:
-        for key, value in outputs.items():
-            fh.write(f"{key}={value}\n")
+def write_page_if_absent(wiki_dir: str, markdown: str):
+    """Write a wiki page unless one with the same slug already exists.
+
+    Returns (written: bool, filename: str, title: str, stem: str).
+    `written` is False when the page already existed (nothing changed).
+    """
+    title = derive_title(markdown)
+    stem = slug(title)
+    filename = f"{stem}.md"
+    path = os.path.join(wiki_dir, filename)
+
+    if os.path.exists(path):
+        return False, filename, title, stem
+
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(markdown.rstrip() + "\n")
+    return True, filename, title, stem
 
 
 def main() -> int:
     wiki_dir = os.environ.get("WIKI_DIR", "wiki")
     markdown = (os.environ.get("MARKDOWN") or "").strip()
-
     if not markdown:
         print("No markdown content supplied (MARKDOWN is empty).", file=sys.stderr)
         return 1
@@ -67,21 +64,8 @@ def main() -> int:
         print(f"Wiki directory '{wiki_dir}' does not exist.", file=sys.stderr)
         return 1
 
-    title = derive_title(markdown)
-    stem = slug(title)
-    filename = f"{stem}.md"
-    path = os.path.join(wiki_dir, filename)
-
-    if os.path.exists(path):
-        print(f"Page '{filename}' already exists — skipping (won't overwrite).")
-        emit_outputs(skipped="true", filename=filename, title=title, slug=stem)
-        return 0
-
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(markdown.rstrip() + "\n")
-
-    print(f"Wrote {path}")
-    emit_outputs(skipped="false", filename=filename, title=title, slug=stem)
+    written, filename, _title, _stem = write_page_if_absent(wiki_dir, markdown)
+    print(f"{'Wrote' if written else 'Skipped (exists)'}: {filename}")
     return 0
 
 
