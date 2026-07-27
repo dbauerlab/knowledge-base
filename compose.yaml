@@ -1,0 +1,7 @@
+services:
+  wiki-pin:
+    build: .
+    # Restart on crash and on Docker/host reboot (as long as Docker starts on
+    # boot). This is what keeps the listener "always on".
+    restart: unless-stopped
+    env_file: .env

@@ -14,14 +14,17 @@ Flow
 This app does NOT call the Anthropic API — Claude Tag produces the summary
 inside Slack. We only shuttle its markdown to GitHub.
 
+Runs in Socket Mode — the app dials out to Slack over a WebSocket, so it needs
+no public URL, no TLS, and no inbound ports. It only needs outbound internet.
+
 Environment variables
 ----------------------
-SLACK_BOT_TOKEN       Bot token (xoxb-...): reactions:read, channels:history /
-                      groups:history, chat:write, users:read.
-SLACK_SIGNING_SECRET  Signing secret, to verify Slack Event requests.
-WIKI_PAT              GitHub PAT with repo scope, used to fire repository_dispatch.
-GITHUB_REPO           owner/repo to dispatch to (default: dbauerlab/knowledge-base).
-PORT                  HTTP port for the events endpoint (default: 3000).
+SLACK_BOT_TOKEN   Bot token (xoxb-...): reactions:read, channels:history /
+                  groups:history, chat:write, users:read.
+SLACK_APP_TOKEN   App-level token (xapp-...) with the connections:write scope,
+                  used to open the Socket Mode connection.
+WIKI_PAT          GitHub PAT with repo scope, used to fire repository_dispatch.
+GITHUB_REPO       owner/repo to dispatch to (default: dbauerlab/knowledge-base).
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ import os
 
 import requests
 from slack_bolt import App
+from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 logging.basicConfig(level=logging.INFO)
 
@@ -38,10 +42,8 @@ PIN_EMOJI = "pushpin"          # the 📌 reaction shortcode
 CLAUDE_BOT_NAME = "Claude"     # display name of the Claude Tag bot
 GITHUB_REPO = os.environ.get("GITHUB_REPO", "dbauerlab/knowledge-base")
 
-app = App(
-    token=os.environ["SLACK_BOT_TOKEN"],
-    signing_secret=os.environ["SLACK_SIGNING_SECRET"],
-)
+# Socket Mode: no signing secret needed (auth is the bot + app-level tokens).
+app = App(token=os.environ["SLACK_BOT_TOKEN"])
 
 
 def _name_matches_claude(name: str) -> bool:
@@ -170,4 +172,4 @@ def handle_reaction_added(event, client, logger):
 
 
 if __name__ == "__main__":
-    app.start(port=int(os.environ.get("PORT", "3000")))
+    SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"]).start()
