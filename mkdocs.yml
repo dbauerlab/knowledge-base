@@ -1,0 +1,54 @@
+site_name: Bauer Lab Knowledge Base
+site_description: Answers to questions asked in the lab Slack, grouped by subject and searchable.
+site_url: https://dbauerlab.github.io/knowledge-base/
+repo_url: https://github.com/dbauerlab/knowledge-base
+repo_name: dbauerlab/knowledge-base
+edit_uri: edit/main/docs/
+
+# No `nav:` on purpose. The sidebar is generated from the folders under docs/,
+# so adding an entry is just adding a Markdown file.
+
+theme:
+  name: material
+  features:
+    - navigation.indexes
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+plugins:
+  - search
+  - tags
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+
+validation:
+  nav:
+    omitted_files: info
+  links:
+    not_found: warn
+    anchors: warn
